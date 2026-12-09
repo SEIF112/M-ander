@@ -1,1 +1,7 @@
 res://scenes/menus/evaluation/evaluation.tscn
+res://scripts/data/map_data.gd
+res://scripts/helper/hex_math.gd
+res://scripts/simulation/map_generator.gd
+res://scripts/simulation/river_path.gd
+res://scripts/helper/hex_to_pixel_coordinate.gd
+res://tests/unit/river/test_river_path.gd

@@ -168,51 +168,16 @@ static func _carve_river(map_data: MapData, gen_settings: MapGenerationSettings,
 			best_dists[tile.axial_r] = dist
 			best_tiles[tile.axial_r] = tile
 
-	# 2. Aufeinanderfolgende Zeilenpunkte per Hex-Linie verbinden -> lückenlos von oben nach unten
+	# 2. Zeilenpunkte zu einem lückenlosen Pfad verbinden
+	var points: Array[Vector2i] = []
 	for row in range(last_row + 1):
-		var a: Tile = best_tiles[row]
-		ErosionModel.make_water(a, tuning)
-		if row == last_row:
-			break
-		var b: Tile = best_tiles[row + 1]
-		for pos in _hex_line(Vector2i(a.axial_q, a.axial_r), Vector2i(b.axial_q, b.axial_r)):
-			var t := map_data.get_tile(pos.x, pos.y)
-			if t != null:
-				ErosionModel.make_water(t, tuning)
+		var t: Tile = best_tiles[row]
+		points.append(Vector2i(t.axial_q, t.axial_r))
+	map_data.river_path = RiverPath.build_path(points)
+
+	# 3. Pfad in die Tiles schreiben
+	RiverPath.mark_water(map_data, tuning)
 
 
 static func _tile_x(tile: Tile) -> float:
 	return HexMath.hex_to_pixel(tile.axial_q, tile.axial_r, 1.0).x
-
-
-@warning_ignore("integer_division")
-static func _hex_distance(a: Vector2i, b: Vector2i) -> int:
-	var dq := a.x - b.x
-	var dr := a.y - b.y
-	return (absi(dq) + absi(dr) + absi(dq + dr)) / 2
-
-
-static func _hex_line(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
-	var n := _hex_distance(a, b)
-	var result: Array[Vector2i] = []
-	for i in range(n + 1):
-		var t := float(i) / maxf(n, 1.0)
-		# winziger Versatz, damit das Runden an Kanten eindeutig bleibt
-		result.append(_axial_round(lerpf(a.x, b.x, t) + 1e-6, lerpf(a.y, b.y, t) + 2e-6))
-	return result
-
-
-static func _axial_round(q: float, r: float) -> Vector2i:
-	var s := -q - r
-	var rq := roundf(q)
-	var rr := roundf(r)
-	var rs := roundf(s)
-	var dq := absf(rq - q)
-	var dr := absf(rr - r)
-	var ds := absf(rs - s)
-	if dq > dr and dq > ds:
-		rq = -rr - rs
-	elif dr > ds:
-		rr = -rq - rs
-	return Vector2i(int(rq), int(rr))
-	

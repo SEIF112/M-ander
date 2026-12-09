@@ -7,6 +7,9 @@ signal map_changed
 @export var height: int = 10
 @export var seed: int
 
+## Der Fluss als geordnete Liste von der Quelle (erstes Tile, oben) zur Mündung (letztes Tile, unten).
+## Der Pfad ist die Wahrheit: water_state == RIVER_ACTIVE gilt genau für die Tiles auf dem Pfad.
+var river_path: Array[Vector2i] = []
 var tiles: Dictionary[Vector2i, Tile] = {}
 
 const AXIAL_DIRECTIONS: Array[Vector2i] = [
@@ -37,6 +40,7 @@ func generate_empty(local_width: int, local_height: int) -> void:
 	width = local_width
 	height = local_height
 	tiles.clear()
+	river_path.clear()
 	for r in range(local_height):
 		var q_offset := r / 2
 		for q in range(-q_offset, local_width - q_offset):
