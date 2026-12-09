@@ -5,3 +5,9 @@ res://scripts/simulation/map_generator.gd
 res://scripts/simulation/river_path.gd
 res://scripts/helper/hex_to_pixel_coordinate.gd
 res://tests/unit/river/test_river_path.gd
+res://tests/runner/runner.tscn
+res://scripts/settings/simulation_tuning.gd
+res://scripts/simulation/map_changer.gd
+res://scripts/simulation/river_geometry.gd
+res://tests/unit/river/test_river_geometry.gd
+res://tests/unit/sumulation/test_map_changer.gd

@@ -1,20 +1,25 @@
 class_name MapChanger
 extends RefCounted
 
+## Ist ein Zug nicht möglich, fällt die Bilanz knapp unter 0 zurück und der Versuch wiederholt sich später
+const RETRY_BALANCE := -0.02
+
 var map: MapData
 var sim: SimulationSettings   # dieselbe Instanz wie im SimulationManager, wird jeden Tick live gelesen
 var tuning: SimulationTuning
 var tick: int = 0
-var _rng: RandomNumberGenerator
 var stats: SimulationStats
+
+var _rng: RandomNumberGenerator
+var _sources := {}   # Landtile -> Pfadtile mit dem größten Erosionsbeitrag
 
 
 func _init(map_data: MapData, sim_settings: SimulationSettings, sim_tuning: SimulationTuning) -> void:
 	map = map_data
 	sim = sim_settings
 	tuning = sim_tuning
-	_rng = MapGenerator._make_rng(map.seed, "simulation")
 	stats = SimulationStats.new(map)
+	_rng = MapGenerator._make_rng(map.seed, "simulation")
 
 
 func step() -> void:
@@ -24,78 +29,130 @@ func step() -> void:
 	var level := ClimateModel.vegetation_level(temperature, sim.min_temperature, sim.max_temperature, sim.max_vegetation)
 	var groundwater := ClimateModel.groundwater_norm(sim.groundwater_table, tuning.groundwater_range)
 
-	# 2. bis 4. Vegetation, Flussform, relevante Tiles
+	# 2. Vegetation
 	_update_vegetation(level)
-	var shape := RiverGeometry.analyze(map, tuning.curvature_span, tuning.k_ref)
-	var water := _water_tiles()
-	var banks := _bank_tiles(water)
 
-	# 5. und 6. Erosion und Ablagerung (noch kein Zustandswechsel)
-	_erode(banks, shape, temperature, groundwater)
-	_deposit(water, shape)
+	# 3. Flussform entlang des Pfads
+	var shape := RiverGeometry.analyze(map.river_path, tuning.smoothing_passes, tuning.curvature_span, tuning.k_ref)
 
-	# 7. Wechsel anwenden
-	_apply_changes(banks, water)
+	# 4. Erosion an den Ufern, 5. der Fluss wandert
+	var crossed := _erode(shape, temperature, groundwater)
+	_move_river(crossed)
 
-	# 8.
 	tick += 1
 	stats.on_tick(tick)
 	map.map_changed.emit()
 
 
 func _update_vegetation(level: float) -> void:
+	var interval := maxi(tuning.vegetation_interval_ticks, 1)
+	if tick % interval != 0:
+		return
+	# Gleiche Dynamik wie pro Tick, auf das Intervall umgerechnet
+	var response := 1.0 - pow(1.0 - tuning.vegetation_response, interval)
 	for tile: Tile in map.tiles.values():
 		if tile.water_state != Enums.WaterState.NONE:
 			continue
 		var target := ClimateModel.vegetation_target(tile.max_vegetation_potential, level)
-		tile.vegetation_density = ClimateModel.vegetation_step(tile.vegetation_density, target, tuning.vegetation_response)
+		tile.vegetation_density = ClimateModel.vegetation_step(tile.vegetation_density, target, response)
 
 
-func _water_tiles() -> Array[Tile]:
-	var result: Array[Tile] = []
-	for tile: Tile in map.tiles.values():
-		if tile.water_state == Enums.WaterState.RIVER_ACTIVE:
-			result.append(tile)
-	return result
+## Erodiert alle Landtiles neben dem Pfad und gibt die zurück, die die Schwelle überschritten haben
+func _erode(shape: RiverGeometry.RiverShape, temperature: float, groundwater: float) -> Array[Vector2i]:
+	var weights := {}      # Landtile -> Summe der Gewichte aller angrenzenden Pfadtiles
+	var strongest := {}    # Landtile -> größter Einzelbeitrag
+	_sources.clear()
 
+	var path := map.river_path
+	for i in path.size():
+		var strength := shape.strength_at(i)
+		for neighbor in map.get_neighbors(path[i].x, path[i].y):
+			if neighbor.water_state != Enums.WaterState.NONE:
+				continue
+			var pos := Vector2i(neighbor.axial_q, neighbor.axial_r)
+			var weight := RiverGeometry.erosion_weight(shape.side_of(i, pos), strength)
+			weights[pos] = weights.get(pos, 0.0) + weight
+			if weight > strongest.get(pos, -1.0):
+				strongest[pos] = weight
+				_sources[pos] = path[i]
 
-func _bank_tiles(water: Array[Tile]) -> Array[Tile]:
-	var seen := {}
-	var result: Array[Tile] = []
-	for w in water:
-		for n in map.get_neighbors(w.axial_q, w.axial_r):
-			var key := Vector2i(n.axial_q, n.axial_r)
-			if n.water_state == Enums.WaterState.NONE and not seen.has(key):
-				seen[key] = true
-				result.append(n)
-	return result
-
-
-func _erode(banks: Array[Tile], shape: RiverGeometry.RiverShape, temperature: float, groundwater: float) -> void:
-	for tile in banks:
+	var crossed: Array[Vector2i] = []
+	for pos: Vector2i in weights:
+		var tile := map.get_tile(pos.x, pos.y)
 		var mat := MaterialRegestry.get_material_data(tile.material)
 		var resistance := ErosionModel.effective_resistance(tile, mat, temperature, groundwater, tuning)
-		var weight := RiverGeometry.erosion_weight(shape.side_of(tile), shape.strength_at(tile.axial_r))
 		var jitter := ErosionModel.jitter_factor(_rng, tuning)
-		tile.bank_balance += ErosionModel.erosion_gain(sim, tuning, resistance, weight, 1.0, jitter)
-
-
-func _deposit(water: Array[Tile], shape: RiverGeometry.RiverShape) -> void:
-	for tile in water:
-		var best := 0.0
-		for n in map.get_neighbors(tile.axial_q, tile.axial_r):
-			if n.water_state == Enums.WaterState.NONE:
-				best = maxf(best, RiverGeometry.deposition_weight(shape.side_of(n), shape.strength_at(n.axial_r)))
-		tile.bank_balance -= ErosionModel.deposition_loss(sim, tuning, best)
-
-func _apply_changes(banks: Array[Tile], water: Array[Tile]) -> void:
-	for tile in banks:
+		tile.bank_balance += ErosionModel.erosion_gain(sim, tuning, resistance, weights[pos], 1.0, jitter)
 		if ErosionModel.becomes_water(tile.bank_balance):
+			crossed.append(pos)
+	return crossed
+
+
+func _move_river(crossed: Array[Vector2i]) -> void:
+	crossed.sort_custom(_by_balance)
+	var changed := false
+	for pos in crossed:
+		var tile := map.get_tile(pos.x, pos.y)
+		if tile.water_state != Enums.WaterState.NONE:
+			continue   # inzwischen vom Fluss besetzt
+		var new_path := _try_move(pos)
+		if new_path.is_empty():
+			tile.bank_balance = minf(tile.bank_balance, RETRY_BALANCE)
+		else:
+			_apply_path(new_path)
+			changed = true
+	if changed and OS.is_debug_build():
+		var errors := RiverPath.validate(map)
+		if not errors.is_empty():
+			push_error("Ungültiger Flusspfad nach Tick %d: %s" % [tick, errors[0]])
+
+
+## Höchste Bilanz zuerst, bei Gleichstand nach Position (damit die Reihenfolge reproduzierbar ist)
+func _by_balance(a: Vector2i, b: Vector2i) -> bool:
+	var balance_a := map.get_tile(a.x, a.y).bank_balance
+	var balance_b := map.get_tile(b.x, b.y).bank_balance
+	if balance_a != balance_b:
+		return balance_a > balance_b
+	return a.y < b.y or (a.y == b.y and a.x < b.x)
+
+
+## Versucht, das Landtile an pos in den Pfad aufzunehmen. Leeres Array = nicht möglich.
+func _try_move(pos: Vector2i) -> Array[Vector2i]:
+	var path := map.river_path
+	var index_of := RiverPath.index_map(path)
+	var candidates: Array[int] = []
+	if _sources.has(pos) and index_of.has(_sources[pos]):
+		candidates.append(index_of[_sources[pos]])
+	for direction in MapData.AXIAL_DIRECTIONS:
+		var neighbor: Vector2i = pos + direction
+		if index_of.has(neighbor):
+			var index: int = index_of[neighbor]
+			if not candidates.has(index):
+				candidates.append(index)
+	for index in candidates:
+		var result := RiverPath.replace_tile(map, path, index, pos)
+		if not result.is_empty():
+			return result
+	var none: Array[Vector2i] = []
+	return none
+
+
+## Der Pfad ist die Wahrheit: Tiles werden an den neuen Pfad angepasst
+func _apply_path(new_path: Array[Vector2i]) -> void:
+	var old_set := {}
+	for pos in map.river_path:
+		old_set[pos] = true
+	var new_set := {}
+	for pos in new_path:
+		new_set[pos] = true
+	for pos in new_path:
+		if not old_set.has(pos):
+			var tile := map.get_tile(pos.x, pos.y)
 			ErosionModel.make_water(tile, tuning)
 			stats.on_became_water(tile)
-	var counts := RiverGeometry.row_counts(map)
-	for tile in water:
-		if ErosionModel.becomes_land(tile.bank_balance) and RiverGeometry.can_silt(map, tile, counts):
+	for pos in map.river_path:
+		if not new_set.has(pos):
+			var tile := map.get_tile(pos.x, pos.y)
 			ErosionModel.make_land(tile)
 			stats.on_became_land(tile)
-			counts[tile.axial_r] -= 1
+	map.river_path = new_path

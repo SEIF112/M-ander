@@ -9,6 +9,7 @@ func run() -> void:
 	test_build_path()
 	test_validator()
 	test_generated_rivers()
+	test_replace_tile()
 
 
 func _pts(values: Array) -> Array[Vector2i]:
@@ -143,3 +144,35 @@ func test_generated_rivers() -> void:
 	gen.river_amplitude = 6.0
 	var curvy := MapGenerator.generate(gen, sim, tuning)
 	assert_equal(curvy.river_path.size() > straight.river_path.size(), true, "A stronger meander makes a longer river")
+
+func test_replace_tile() -> void:
+	var base := _pts([Vector2i(3, 0), Vector2i(3, 1), Vector2i(2, 2), Vector2i(2, 3), Vector2i(1, 4), Vector2i(1, 5)])
+	var map := _map_with(base)
+
+	# Ausbuchtung: das Tile rechts neben (3,1) ersetzt es, zwei Lücken werden gefüllt
+	var bulged := RiverPath.replace_tile(map, map.river_path, 1, Vector2i(4, 1))
+	assert_equal(bulged.size(), 8, "A bulge to the side lengthens the path by two tiles")
+	assert_equal(bulged.has(Vector2i(4, 1)), true, "The new tile is part of the path")
+	assert_equal(bulged.has(Vector2i(3, 1)), false, "The replaced tile is freed")
+	assert_equal(RiverPath.is_simple_chain(map, bulged), true, "The new path is gap-free and unique")
+	assert_equal(bulged[0], Vector2i(3, 0), "The source stays the first tile")
+	assert_equal(bulged[bulged.size() - 1], Vector2i(1, 5), "The mouth stays the last tile")
+
+	# Quelle und Mündung sind fest
+	assert_equal(RiverPath.replace_tile(map, map.river_path, 0, Vector2i(4, 0)).is_empty(), true, "The source cannot be replaced")
+	assert_equal(RiverPath.replace_tile(map, map.river_path, 5, Vector2i(2, 5)).is_empty(), true, "The mouth cannot be replaced")
+
+	# ungültige Kandidaten
+	assert_equal(RiverPath.replace_tile(map, map.river_path, 1, Vector2i(2, 2)).is_empty(), true, "A tile that is already in the path is rejected")
+	assert_equal(RiverPath.replace_tile(map, map.river_path, 1, Vector2i(6, 3)).is_empty(), true, "A tile that does not touch the replaced one is rejected")
+
+	# Kurve: das gegenüberliegende Eck des Rhombus, keine Lücken, Länge bleibt gleich
+	var bend := _map_with([Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(4, 1), Vector2i(3, 2), Vector2i(3, 3), Vector2i(2, 4), Vector2i(2, 5)])
+	var flipped := RiverPath.replace_tile(bend, bend.river_path, 2, Vector2i(3, 1))
+	assert_equal(flipped.size(), 8, "Flipping a corner keeps the length")
+	assert_equal(flipped.has(Vector2i(3, 1)), true, "The opposite corner is now water")
+	assert_equal(flipped.has(Vector2i(4, 0)), false, "The old corner is freed")
+
+	# genau hinter dem Tile (kollinear) gibt es keinen Anschluss
+	var line := _map_with([Vector2i(3, 0), Vector2i(3, 1), Vector2i(4, 1), Vector2i(4, 2), Vector2i(3, 3), Vector2i(3, 4), Vector2i(2, 5)])
+	assert_equal(RiverPath.replace_tile(line, line.river_path, 1, Vector2i(3, 2)).is_empty(), true, "A tile straight ahead cannot be connected")

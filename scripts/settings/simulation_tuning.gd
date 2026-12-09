@@ -14,6 +14,10 @@ extends Resource
 @export var deposition_rate: float = 0.0002
 @export var dead_silt_rate: float = 0.005    # Verlandung pro Tick bei RIVER_DEAD
 @export var curvature_span: int = 2
+@export var smoothing_passes: int = 2     # Glättung der Flussmittellinie
+
+# Block "Klima"
+@export var vegetation_interval_ticks: int = 7   # Vegetation wird wöchentlich angepasst
 
 @export_group("Klima")
 @export var groundwater_range := Vector2(-100.0, 0.0)  # an den Slider im Formular anpassen

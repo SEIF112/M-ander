@@ -2,30 +2,14 @@ extends TestBase
 class_name TestMapChanger
 
 func _init():
-	_name = "Map changer"
+	_name = "Map changer (path model)"
 
 func run() -> void:
-	test_can_silt()
-	test_long_run()
+	test_path_stays_valid()
+	test_state_invariants()
+	test_soft_moves_faster_than_hard()
 	test_determinism()
-
-
-func _set_water(map: MapData, coords: Array) -> void:
-	for c: Vector2i in coords:
-		map.get_tile(c.x, c.y).water_state = Enums.WaterState.RIVER_ACTIVE
-
-
-func test_can_silt() -> void:
-	var map := MapData.new()
-	map.generate_empty(8, 6)
-	# Kette (3,1) - (3,2) - (2,3) und ein einzelnes Tile (0,2), damit Zeile 2 zwei Wassertiles hat
-	_set_water(map, [Vector2i(3, 1), Vector2i(3, 2), Vector2i(2, 3), Vector2i(0, 2)])
-	var counts := RiverGeometry.row_counts(map)
-	assert_equal(RiverGeometry.can_silt(map, map.get_tile(3, 2), counts), false, "Middle tile of a narrow river must not silt up (ring rule)")
-	assert_equal(RiverGeometry.can_silt(map, map.get_tile(3, 1), counts), false, "Last water tile of a row must not silt up (row rule)")
-	_set_water(map, [Vector2i(4, 1)])
-	counts = RiverGeometry.row_counts(map)
-	assert_equal(RiverGeometry.can_silt(map, map.get_tile(3, 1), counts), true, "Edge tile of a wide river may silt up")
+	test_growth_report()
 
 
 func _make_changer(seed_value: int) -> MapChanger:
@@ -36,36 +20,65 @@ func _make_changer(seed_value: int) -> MapChanger:
 	return MapChanger.new(MapGenerator.generate(gen, sim, tuning), sim, tuning)
 
 
-func test_long_run() -> void:
+func test_path_stays_valid() -> void:
 	var changer := _make_changer(11)
-	var start_water := RiverGeometry.row_counts(changer.map)
-	var start_total := 0
-	for c in start_water:
-		start_total += c
+	var start_path := changer.map.river_path.duplicate()
+	var always_valid := true
+	var first_error := ""
+	for i in 364 * 2:
+		changer.step()
+		var errors := RiverPath.validate(changer.map)
+		if not errors.is_empty() and always_valid:
+			always_valid = false
+			first_error = "(Tick %d: %s)" % [changer.tick, errors[0]]
+	assert_equal(always_valid, true, "The river path is valid after every tick " + first_error)
+	var path := changer.map.river_path
+	assert_equal(path[0], start_path[0], "The source never moves")
+	assert_equal(path[path.size() - 1], start_path[start_path.size() - 1], "The mouth never moves")
+	assert_equal(path != start_path, true, "The river has moved after two years")
 
+
+func test_state_invariants() -> void:
+	var changer := _make_changer(11)
 	for i in 364 * 3:
 		changer.step()
-
-	var counts := RiverGeometry.row_counts(changer.map)
-	var every_row := true
-	var total := 0
-	for c in counts:
-		total += c
-		if c < 1:
-			every_row = false
-	assert_equal(every_row, true, "After 3 years every row still contains water")
-	assert_equal(_is_connected(changer.map), true, "After 3 years the river is still one connected strand")
-
+	var water := 0
 	var balances_ok := true
 	var vegetation_ok := true
 	for tile: Tile in changer.map.tiles.values():
-		if tile.water_state == Enums.WaterState.NONE and tile.bank_balance >= 0.0:
+		if tile.water_state == Enums.WaterState.RIVER_ACTIVE:
+			water += 1
+			if tile.bank_balance < 0.0:
+				balances_ok = false
+		elif tile.bank_balance >= 0.0:
 			balances_ok = false
 		if tile.vegetation_density < 0.0 or tile.vegetation_density > 1.0:
 			vegetation_ok = false
-	assert_equal(balances_ok, true, "Land tiles always have a negative bank balance after a tick")
+	assert_equal(balances_ok, true, "Water has a balance >= 0 and land a balance < 0")
 	assert_equal(vegetation_ok, true, "Vegetation density stays within 0..1")
-	print("Water tiles: start ", start_total, ", after 3 years ", total)
+	assert_equal(water, changer.map.river_path.size(), "Water tiles equal the path length")
+	assert_equal(changer.stats.water_now, water, "Stats water counter matches the real number of water tiles")
+
+
+func _new_water_for(material: Enums.TileMaterial, years: int) -> int:
+	var gen := MapGenerationSettings.new()
+	gen.seed_value = 21
+	gen.base_material = material
+	for m in Enums.TileMaterial.values():
+		gen.enabled_materials[m] = (m == material)
+	var sim := SimulationSettings.new()
+	var tuning := SimulationTuning.new()
+	var changer := MapChanger.new(MapGenerator.generate(gen, sim, tuning), sim, tuning)
+	for i in tuning.ticks_per_year * years:
+		changer.step()
+	return changer.stats.eroded_events
+
+
+func test_soft_moves_faster_than_hard() -> void:
+	var sand := _new_water_for(Enums.TileMaterial.SAND, 5)
+	var stone := _new_water_for(Enums.TileMaterial.STONE, 5)
+	print("New water tiles after 5 years: sand ", sand, ", stone ", stone)
+	assert_equal(sand > stone, true, "A river in soft ground moves faster than in hard ground")
 
 
 func test_determinism() -> void:
@@ -74,29 +87,28 @@ func test_determinism() -> void:
 	for i in 400:
 		a.step()
 		b.step()
+	assert_equal(a.map.river_path == b.map.river_path, true, "Same seed gives the same river")
 	var diffs := 0
 	for key: Vector2i in a.map.tiles:
 		var ta: Tile = a.map.tiles[key]
 		var tb: Tile = b.map.tiles[key]
 		if ta.water_state != tb.water_state or ta.bank_balance != tb.bank_balance:
 			diffs += 1
-	assert_equal(diffs, 0, "Same seed gives the same simulation")
+	assert_equal(diffs, 0, "Same seed gives the same tile states")
 
 
-func _is_connected(map: MapData) -> bool:
-	var water: Array[Tile] = []
-	for tile: Tile in map.tiles.values():
-		if tile.water_state == Enums.WaterState.RIVER_ACTIVE:
-			water.append(tile)
-	if water.is_empty():
-		return false
-	var visited := {Vector2i(water[0].axial_q, water[0].axial_r): true}
-	var queue: Array[Tile] = [water[0]]
-	while not queue.is_empty():
-		var current: Tile = queue.pop_back()
-		for n in map.get_neighbors(current.axial_q, current.axial_r):
-			var key := Vector2i(n.axial_q, n.axial_r)
-			if n.water_state == Enums.WaterState.RIVER_ACTIVE and not visited.has(key):
-				visited[key] = true
-				queue.append(n)
-	return visited.size() == water.size()
+## Messung zum Einstellen: Pfadlänge über die Zeit. Prüft nur, dass der Pfad gültig bleibt.
+func test_growth_report() -> void:
+	var all_valid := true
+	for seed_value in [11, 21]:
+		var changer := _make_changer(seed_value)
+		var line := "Seed %d: path length at start %d" % [seed_value, changer.map.river_path.size()]
+		for year in range(1, 11):
+			for i in 364:
+				changer.step()
+			if year == 1 or year == 3 or year == 10:
+				line += " | year %d: %d (new water tiles %d)" % [year, changer.map.river_path.size(), changer.stats.eroded_events]
+		print(line)
+		if not RiverPath.validate(changer.map).is_empty():
+			all_valid = false
+	assert_equal(all_valid, true, "The river stays valid for 10 years")
