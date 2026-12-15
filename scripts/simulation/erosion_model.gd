@@ -49,7 +49,15 @@ static func make_land(tile: Tile) -> void:
 	tile.water_state = Enums.WaterState.NONE
 	tile.bank_balance = -1.0
 	tile.vegetation_density = 0.0
-	
+
+static func make_dead_arm(tile: Tile, tuning: SimulationTuning) -> void:
+	tile.water_state = Enums.WaterState.RIVER_DEAD
+	tile.bank_balance = tuning.river_depth
+	tile.vegetation_density = 0.0
+
+
+static func dead_arm_silt_loss(simulation_settings: SimulationSettings, tuning: SimulationTuning) -> float:
+	return simulation_settings.sediment_amount * tuning.dead_silt_rate
 
 #Erklärung
 #Ein Wert für alles: bank_balance schiebt sich pro Tick ein Stück. Bei Land wächst er durch Erosion, bei Wasser sinkt er durch Ablagerung. Wer die Grenze 0 überschreitet, wechselt den Zustand und wird danach zurückgesetzt. Dadurch flackern die Randzonen nicht: Ein frisch gewechseltes Tile braucht wieder eine volle Spanne bis zum nächsten Wechsel.

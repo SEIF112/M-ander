@@ -12,9 +12,10 @@ extends Resource
 @export var jitter: float = 0.2             # Streuung der Erosion (±)
 @export var erosion_scale: float = 5000.0
 @export var deposition_rate: float = 0.0002
-@export var dead_silt_rate: float = 0.005    # Verlandung pro Tick bei RIVER_DEAD
 @export var curvature_span: int = 2
 @export var smoothing_passes: int = 2     # Glättung der Flussmittellinie
+@export var cutoff_min_loop_tiles: int = 8
+@export var dead_silt_rate: float = 0.00005 #Verlandung pro tick
 
 # Block "Klima"
 @export var vegetation_interval_ticks: int = 7   # Vegetation wird wöchentlich angepasst

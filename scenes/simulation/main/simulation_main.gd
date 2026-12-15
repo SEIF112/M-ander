@@ -48,6 +48,8 @@ func _on_tick_advanced(_tick: int) -> void:
 	if sim.changer == null:
 		return
 	%YearLabel.text = "Jahr %.1f  |  Wasser: %d" % [sim.elapsed_years(), sim.changer.stats.water_now]
+	%YearLabel.text = "Jahr %.1f  |  Wasser: %d  |  Durchbrüche: %d" % [
+	sim.elapsed_years(), sim.changer.stats.water_now, sim.changer.stats.cutoff_count]
 
 
 func _on_state_changed(running: bool) -> void:

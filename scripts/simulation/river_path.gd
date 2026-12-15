@@ -119,18 +119,22 @@ static func replace_tile(map: MapData, path: Array[Vector2i], index: int, x: Vec
 
 ## Verbindet a und b. Sind beide Nachbarn, ist nichts nötig. Bei Abstand 2 gibt es höchstens ein
 ## passendes Verbindungstile (das zweite gemeinsame Nachbartile ist das ersetzte).
-static func _connect(map: MapData, a: Vector2i, b: Vector2i, old: Vector2i, blocked: Dictionary, out: Array[Vector2i]) -> bool:
-	var distance := HexMath.hex_distance(a, b)
+static func _connect(map: MapData, from_position: Vector2i, to_position: Vector2i,
+		replaced_position: Vector2i, blocked_positions: Dictionary, connecting_tiles: Array[Vector2i]) -> bool:
+	var distance := HexMath.hex_distance(from_position, to_position)
 	if distance == 1:
 		return true
 	if distance != 2:
 		return false
 	for direction in MapData.AXIAL_DIRECTIONS:
-		var c: Vector2i = a + direction
-		if c == old or blocked.has(c) or map.get_tile(c.x, c.y) == null:
+		var candidate_position: Vector2i = from_position + direction
+		var candidate_tile := map.get_tile(candidate_position.x, candidate_position.y)
+		if candidate_tile == null or candidate_position == replaced_position or blocked_positions.has(candidate_position):
 			continue
-		if HexMath.hex_distance(c, b) == 1:
-			out.append(c)
+		if candidate_tile.water_state != Enums.WaterState.NONE:
+			continue
+		if HexMath.hex_distance(candidate_position, to_position) == 1:
+			connecting_tiles.append(candidate_position)
 			return true
 	return false
 
@@ -146,3 +150,44 @@ static func is_simple_chain(map: MapData, path: Array[Vector2i]) -> bool:
 		if i > 0 and HexMath.hex_distance(path[i - 1], pos) != 1:
 			return false
 	return true
+
+class CutResult:
+	var new_path: Array[Vector2i] = []
+	var dead_tiles: Array[Vector2i] = []
+	var connector: Vector2i
+
+	func is_cut() -> bool:
+		return not new_path.is_empty()
+
+
+static func cut_through(map: MapData, path: Array[Vector2i], connector_position: Vector2i, min_loop_tiles: int) -> CutResult:
+	var result := CutResult.new()
+	var index_by_position := index_map(path)
+	if index_by_position.has(connector_position) or map.get_tile(connector_position.x, connector_position.y) == null:
+		return result
+
+	var lowest_index := path.size()
+	var highest_index := -1
+	for direction in MapData.AXIAL_DIRECTIONS:
+		var neighbor_position: Vector2i = connector_position + direction
+		if not index_by_position.has(neighbor_position):
+			continue
+		var neighbor_index: int = index_by_position[neighbor_position]
+		lowest_index = mini(lowest_index, neighbor_index)
+		highest_index = maxi(highest_index, neighbor_index)
+
+	if highest_index < 0 or highest_index - lowest_index - 1 < min_loop_tiles:
+		return result
+
+	for index in range(lowest_index + 1):
+		result.new_path.append(path[index])
+	result.new_path.append(connector_position)
+	for index in range(highest_index, path.size()):
+		result.new_path.append(path[index])
+	for index in range(lowest_index + 1, highest_index):
+		result.dead_tiles.append(path[index])
+	result.connector = connector_position
+
+	if not is_simple_chain(map, result.new_path):
+		return CutResult.new()
+	return result

@@ -50,7 +50,7 @@ func test_state_invariants() -> void:
 			water += 1
 			if tile.bank_balance < 0.0:
 				balances_ok = false
-		elif tile.bank_balance >= 0.0:
+		elif tile.water_state == Enums.WaterState.NONE and tile.bank_balance >= 0.0:
 			balances_ok = false
 		if tile.vegetation_density < 0.0 or tile.vegetation_density > 1.0:
 			vegetation_ok = false

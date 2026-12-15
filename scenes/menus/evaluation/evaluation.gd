@@ -57,10 +57,11 @@ func _fill(graph: LineGraph, info: Label) -> void:
 		ys.append(stats.lost_area())
 	graph.set_data(xs, ys)
 
-	info.text = "Auswertung\n\nGesamtzeit: %.1f Jahre\nErodierte Fläche: %d Tiles\nVerlorene Fläche: %d Tiles\nAusbreitung links: %.1f Tiles\nAusbreitung rechts: %.1f Tiles\nWasser: %d Tiles (Start: %d)\nSeed: %d\n" % [
+	info.text = "Auswertung\n\nGesamtzeit: %.1f Jahre\nErodierte Fläche: %d Tiles\nVerlorene Fläche: %d Tiles\nAusbreitung links: %.1f Tiles\nAusbreitung rechts: %.1f Tiles\nWasser: %d Tiles (Start: %d)\nSeed: %d\n Abschnürungen: %d\n" % [
 		sim.elapsed_years(), stats.eroded_events, stats.lost_area(),
 		stats.spread_left(), stats.spread_right(),
-		stats.water_now, stats.start_water.size(), changer.map.seed]
+		stats.water_now, stats.start_water.size(), changer.map.seed,
+		stats.cutoff_count ]
 
 
 func _on_menu_pressed() -> void:

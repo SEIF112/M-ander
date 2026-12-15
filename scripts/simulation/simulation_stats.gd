@@ -18,6 +18,14 @@ var _start_max_x := 0.0
 var _min_x := 0.0
 var _max_x := 0.0
 
+var cutoff_count := 0
+var cutoff_ticks := PackedInt32Array()
+
+
+func on_cut_off(dead_tile_count: int, tick: int) -> void:
+	cutoff_count += 1
+	cutoff_ticks.append(tick)
+	water_now -= dead_tile_count
 
 func _init(map: MapData) -> void:
 	var first := true
