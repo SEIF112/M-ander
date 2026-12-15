@@ -8,3 +8,4 @@ res://scenes/simulation/main/simulation_main.gd
 res://scenes/menus/evaluation/evaluation.gd
 res://tests/unit/sumulation/test_map_changer.gd
 res://tests/unit/sumulation/test_river_cutoff.gd
+res://scenes/simulation/map/hex_map.gd

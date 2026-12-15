@@ -12,6 +12,24 @@ const WATER_COLORS := {
 
 var _map_data: MapData
 
+const OXBOW_SILTING_COLOR_SHARE := 0.6
+
+
+func _tile_color(tile: Tile) -> Color:
+	if tile.water_state == Enums.WaterState.RIVER_DEAD:
+		return _oxbow_color(tile)
+	if WATER_COLORS.has(tile.water_state):
+		return WATER_COLORS[tile.water_state]
+	return MaterialRegestry.get_material_data(tile.material).color
+
+
+func _oxbow_color(tile: Tile) -> Color:
+	var full_depth := maxf(SimulationManager.simulation_tuning.river_depth, 0.0001)
+	var silting_progress := 1.0 - clampf(tile.bank_balance / full_depth, 0.0, 1.0)
+	var water_color: Color = WATER_COLORS[Enums.WaterState.RIVER_DEAD]
+	var land_color := MaterialRegestry.get_material_data(tile.material).color
+	return water_color.lerp(land_color, silting_progress * OXBOW_SILTING_COLOR_SHARE)
+
 func render_map(map_data: MapData) -> void:
 	if _map_data != null and _map_data.map_changed.is_connected(queue_redraw):
 		_map_data.map_changed.disconnect(queue_redraw)
@@ -19,10 +37,6 @@ func render_map(map_data: MapData) -> void:
 	_map_data.map_changed.connect(queue_redraw)
 	queue_redraw()
 
-func _tile_color(tile: Tile) -> Color:
-	if WATER_COLORS.has(tile.water_state):
-		return WATER_COLORS[tile.water_state]
-	return MaterialRegestry.get_material_data(tile.material).color
 
 func _draw() -> void:
 	if _map_data == null:
