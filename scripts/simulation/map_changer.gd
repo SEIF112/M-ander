@@ -8,10 +8,12 @@ var simulation_settings: SimulationSettings
 var tuning: SimulationTuning
 var tick: int = 0
 var stats: SimulationStats
+var events: EventManager
 
 var _rng: RandomNumberGenerator
 var _strongest_source_by_land_tile := {}
 var _dead_arm_positions: Array[Vector2i] = []
+var _flood_zone: Array[Vector2i] = []
 
 
 func _init(map_data: MapData, settings: SimulationSettings, simulation_tuning: SimulationTuning) -> void:
@@ -19,6 +21,7 @@ func _init(map_data: MapData, settings: SimulationSettings, simulation_tuning: S
 	simulation_settings = settings
 	tuning = simulation_tuning
 	stats = SimulationStats.new(map)
+	events = EventManager.new(map.seed, tuning)
 	_rng = MapGenerator._make_rng(map.seed, "simulation")
 
 
@@ -29,10 +32,13 @@ func step() -> void:
 			simulation_settings.max_temperature, simulation_settings.max_vegetation)
 	var groundwater_level := ClimateModel.groundwater_norm(simulation_settings.groundwater_table, tuning.groundwater_range)
 
+	_update_flood(temperature, groundwater_level)
 	_update_vegetation(vegetation_level)
-	var river_shape := RiverGeometry.analyze(map.river_path, tuning.smoothing_passes, tuning.curvature_span, tuning.k_ref)
-	var crossed_positions := _erode_banks(river_shape, temperature, groundwater_level)
-	move_river(crossed_positions)
+
+	if not events.is_flooding():
+		var river_shape := RiverGeometry.analyze(map.river_path, tuning.smoothing_passes, tuning.curvature_span, tuning.k_ref)
+		var crossed_positions := _erode_banks(river_shape, temperature, groundwater_level)
+		move_river(crossed_positions)
 	silt_dead_arms()
 
 	tick += 1
@@ -43,6 +49,121 @@ func step() -> void:
 func dead_arm_count() -> int:
 	return _dead_arm_positions.size()
 
+
+func is_flooding() -> bool:
+	return events.is_flooding()
+
+
+# ---------- Hochwasser ----------
+
+func _update_flood(temperature: float, groundwater_level: float) -> void:
+	if events.roll_flood_start():
+		begin_flood()
+	if events.is_flooding() and events.count_down():
+		end_flood(temperature, groundwater_level)
+
+
+## Alle Landtiles im Umkreis des Flusses werden überflutet. Der Button im HUD ruft diese Funktion ebenfalls auf.
+func begin_flood() -> void:
+	if events.is_flooding() or map.river_path.is_empty():
+		return
+	events.start_flood()
+	_flood_zone = FloodModel.collect_zone(map, tuning.flood_radius)
+	for zone_position in _flood_zone:
+		var zone_tile := map.get_tile(zone_position.x, zone_position.y)
+		if zone_tile.water_state == Enums.WaterState.NONE:
+			zone_tile.water_state = Enums.WaterState.FLOOD
+	stats.on_flood_started(tick)
+	map.map_changed.emit()
+
+
+## Sucht den günstigsten Weg durch das überflutete Gebiet und leitet den Fluss um, falls es sich genug lohnt
+func end_flood(temperature: float, groundwater_level: float) -> void:
+	events.stop_flood()
+	if map.river_path.is_empty():
+		return
+
+	var cost_by_position := _build_flood_cost_map(temperature, groundwater_level)
+	var source_position: Vector2i = map.river_path[0]
+	var mouth_position: Vector2i = map.river_path[map.river_path.size() - 1]
+	var cheapest_path := HexPathfinder.cheapest_path(source_position, mouth_position, cost_by_position)
+
+	if not cheapest_path.is_empty() and cheapest_path != map.river_path:
+		var current_cost := HexPathfinder.path_cost(map.river_path, cost_by_position)
+		var new_cost := HexPathfinder.path_cost(cheapest_path, cost_by_position)
+		if FloodModel.should_reroute(current_cost, new_cost, tuning):
+			_apply_reroute(cheapest_path)
+
+	_clear_flood_tiles()
+	map.map_changed.emit()
+	if OS.is_debug_build():
+		var errors := RiverPath.validate(map)
+		if not errors.is_empty():
+			push_error("Ungültiger Flusspfad nach dem Hochwasser (Tick %d): %s" % [tick, errors[0]])
+
+
+func _build_flood_cost_map(temperature: float, groundwater_level: float) -> Dictionary:
+	var cost_by_position := {}
+	for path_position in map.river_path:
+		cost_by_position[path_position] = tuning.flood_channel_cost
+	for zone_position in _flood_zone:
+		var zone_tile := map.get_tile(zone_position.x, zone_position.y)
+		if zone_tile.water_state == Enums.WaterState.RIVER_DEAD:
+			cost_by_position[zone_position] = tuning.flood_dead_arm_cost
+		elif zone_tile.water_state == Enums.WaterState.FLOOD:
+			var material_data := MaterialRegestry.get_material_data(zone_tile.material)
+			var resistance := ErosionModel.effective_resistance(zone_tile, material_data, temperature, groundwater_level, tuning)
+			cost_by_position[zone_position] = FloodModel.land_cost(resistance, tuning)
+	return cost_by_position
+
+
+func _apply_reroute(new_path: Array[Vector2i]) -> void:
+	var old_positions := {}
+	for old_position in map.river_path:
+		old_positions[old_position] = true
+	var new_positions := {}
+	for new_position in new_path:
+		new_positions[new_position] = true
+
+	# Neue Flusstiles: Land oder zurückeroberter Altarm
+	for new_position in new_path:
+		if old_positions.has(new_position):
+			continue
+		var added_tile := map.get_tile(new_position.x, new_position.y)
+		if added_tile.water_state == Enums.WaterState.RIVER_DEAD:
+			stats.on_dead_arm_recaptured()
+		else:
+			stats.on_became_water(added_tile)
+		ErosionModel.make_water(added_tile, tuning)
+
+	# Altarm-Liste bereinigen, dann den verlassenen Lauf als Altarm eintragen
+	var remaining_dead_positions: Array[Vector2i] = []
+	for dead_position in _dead_arm_positions:
+		if map.get_tile(dead_position.x, dead_position.y).water_state == Enums.WaterState.RIVER_DEAD:
+			remaining_dead_positions.append(dead_position)
+
+	var abandoned_count := 0
+	for old_position in map.river_path:
+		if new_positions.has(old_position):
+			continue
+		ErosionModel.make_dead_arm(map.get_tile(old_position.x, old_position.y), tuning)
+		remaining_dead_positions.append(old_position)
+		abandoned_count += 1
+
+	_dead_arm_positions = remaining_dead_positions
+	stats.on_avulsion(abandoned_count, tick)
+	map.river_path = new_path
+
+
+func _clear_flood_tiles() -> void:
+	for zone_position in _flood_zone:
+		var zone_tile := map.get_tile(zone_position.x, zone_position.y)
+		if zone_tile.water_state == Enums.WaterState.FLOOD:
+			zone_tile.water_state = Enums.WaterState.NONE
+	_flood_zone.clear()
+
+
+# ---------- Alltag des Flusses ----------
 
 func _update_vegetation(vegetation_level: float) -> void:
 	var interval := maxi(tuning.vegetation_interval_ticks, 1)

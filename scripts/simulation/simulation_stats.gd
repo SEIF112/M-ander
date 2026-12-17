@@ -21,6 +21,26 @@ var _max_x := 0.0
 var cutoff_count := 0
 var cutoff_ticks := PackedInt32Array()
 
+var flood_count := 0
+var avulsion_count := 0
+var flood_ticks := PackedInt32Array()
+var avulsion_ticks := PackedInt32Array()
+
+
+func on_flood_started(tick: int) -> void:
+	flood_count += 1
+	flood_ticks.append(tick)
+
+
+func on_avulsion(abandoned_tile_count: int, tick: int) -> void:
+	avulsion_count += 1
+	avulsion_ticks.append(tick)
+	water_now -= abandoned_tile_count
+
+
+func on_dead_arm_recaptured() -> void:
+	water_now += 1
+
 
 func on_cut_off(dead_tile_count: int, tick: int) -> void:
 	cutoff_count += 1

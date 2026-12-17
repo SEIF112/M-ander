@@ -68,6 +68,7 @@ func _new_water_for(material: Enums.TileMaterial, years: int) -> int:
 		gen.enabled_materials[m] = (m == material)
 	var sim := SimulationSettings.new()
 	var tuning := SimulationTuning.new()
+	tuning.flood_chance_per_year = 0.0
 	var changer := MapChanger.new(MapGenerator.generate(gen, sim, tuning), sim, tuning)
 	for i in tuning.ticks_per_year * years:
 		changer.step()

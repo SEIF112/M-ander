@@ -22,6 +22,7 @@ func _ready() -> void:
 	%EvaluationButton.pressed.connect(_on_evaluation_pressed)
 	%EndButton.pressed.connect(_on_end_pressed)
 	%MainMenuButton.pressed.connect(_on_main_menu_pressed)
+	%StartFlood.pressed.connect(sim.trigger_flood)
 	sim.tick_advanced.connect(_on_tick_advanced)
 	sim.state_changed.connect(_on_state_changed)
 
@@ -47,9 +48,10 @@ func _on_tick_advanced(_tick: int) -> void:
 	var sim := SimulationManager
 	if sim.changer == null:
 		return
-	%YearLabel.text = "Jahr %.1f  |  Wasser: %d" % [sim.elapsed_years(), sim.changer.stats.water_now]
-	%YearLabel.text = "Jahr %.1f  |  Wasser: %d  |  Durchbrüche: %d" % [
-	sim.elapsed_years(), sim.changer.stats.water_now, sim.changer.stats.cutoff_count]
+	var level_text := "Hochwasser" if sim.changer.is_flooding() else "normal"
+	%YearLabel.text = "Jahr %.1f  |  Wasser: %d\nDurchbrüche: %d  |  Umleitungen: %d\nPegel: %s" % [
+		sim.elapsed_years(), sim.changer.stats.water_now,
+		sim.changer.stats.cutoff_count, sim.changer.stats.avulsion_count, level_text]
 
 
 func _on_state_changed(running: bool) -> void:

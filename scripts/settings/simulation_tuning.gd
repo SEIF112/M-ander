@@ -27,7 +27,12 @@ extends Resource
 @export var vegetation_response: float = 0.05         # Anteil pro Tick, mit dem die Vegetation ihr Ziel erreicht
 
 @export_group("Überflutung")
-@export var flood_water_factor: float = 3.0
-@export var flood_duration_ticks: int = 28  # 4 Wochen
+@export var flood_duration_ticks: int = 28
 @export var flood_radius: int = 2
-@export var flood_chance_per_year: float = 0.5
+@export var flood_chance_per_year: float = 0.3
+@export var flood_channel_cost: float = 1.0
+@export var flood_dead_arm_cost: float = 1.5
+@export var flood_land_cost: float = 2.0
+@export var flood_hardness_cost: float = 4.0
+@export var flood_resistance_reference: float = 100.0
+@export var flood_min_saving: float = 4.0

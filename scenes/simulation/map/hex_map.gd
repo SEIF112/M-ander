@@ -7,7 +7,7 @@ const WATER_COLORS := {
 	Enums.WaterState.RIVER_ACTIVE: Color(0.15, 0.45, 0.85),
 	Enums.WaterState.RIVER_DEAD: Color(0.35, 0.55, 0.70),
 	Enums.WaterState.LAKE: Color(0.10, 0.30, 0.65),
-	Enums.WaterState.FLOOD: Color(0.45, 0.65, 0.90),
+	Enums.WaterState.FLOOD: Color(0.60, 0.90, 1.00),
 }
 
 var _map_data: MapData

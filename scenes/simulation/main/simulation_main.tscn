@@ -62,4 +62,9 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Hauptmenü"
 
+[node name="StartFlood" type="Button" parent="HUD/HBoxContainer/Controls/Buttons" unique_id=942903828]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Hochwasser auslösen"
+
 [connection signal="pressed" from="HUD/HBoxContainer/Controls/Buttons/MainMenuButton" to="." method="_on_main_menu_pressed"]

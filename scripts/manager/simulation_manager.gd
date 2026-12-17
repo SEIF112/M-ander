@@ -73,3 +73,9 @@ func _process(delta: float) -> void:
 		changer.step()
 	if ticks > 0:
 		tick_advanced.emit(changer.tick)
+
+func trigger_flood() -> void:
+	if changer == null:
+		return
+	changer.begin_flood()
+	tick_advanced.emit(changer.tick)
